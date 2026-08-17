@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Демография Челябинской области — Карты Южного Урала</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+<style>
+    html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100vh;
+        height: 100dvh;
+        background: #0a0403;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    }
+    #map {
+        width: 100%;
+        height: 100vh;
+        height: 100dvh;
+        background: #0a0403;
+    }
+
+    /* Свечение теперь делает сам WebGL (flood-light на экструзиях) —
+       CSS drop-shadow на канвасе убран: на множестве смежных полигонов он
+       считает контур по кадру целиком и даёт грязные чёрные пятна на стыках. */
+    #map { position: relative; }
+    .map-vignette {
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        pointer-events: none;
+        background: radial-gradient(ellipse at 50% 40%, rgba(0,0,0,0) 45%, rgba(10,4,3,0.55) 100%);
+    }
+
+    .maplibregl-ctrl-top-right {
+        margin-top: 66px;
+    }
+    @media (min-width: 600px) {
+        .maplibregl-ctrl-top-right { margin-top: 96px; }
+    }
+
+    .maplibregl-popup-content {
+        background: rgba(18, 10, 9, 0.98) !important;
+        color: #fff !important;
+        border: 1px solid #ff4d00 !important;
+        border-radius: 8px !important;
+        font-size: 12px !important;
+        padding: 12px 14px !important;
+        box-shadow: 0 4px 18px rgba(0,0,0,0.6), 0 0 14px rgba(255, 77, 0, 0.3) !important;
+        max-width: 270px !important;
+    }
+    .maplibregl-popup-tip { border-top-color: #ff4d00 !important; }
+
+    .legend {
+        position: fixed;
+        bottom: 12px;
+        right: 12px;
+        z-index: 1000;
+        background: rgba(18, 10, 9, 0.92);
+        color: #e8e8e8;
+        padding: 12px 16px;
+        border-radius: 8px;
+        line-height: 1.6;
+        font-size: 12.5px;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+        border: 1px solid rgba(255,255,255,0.1);
+        max-width: 190px;
+    }
+    .legend strong {
+        display: block;
+        margin-bottom: 6px;
+        font-size: 13px;
+        color: #fff;
+    }
+    .legend i {
+        width: 16px;
+        height: 16px;
+        display: inline-block;
+        margin-right: 8px;
+        border-radius: 3px;
+        vertical-align: middle;
+        box-shadow: 0 0 6px currentColor;
+    }
+    .legend .legend-sub {
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(255,255,255,0.12);
+        font-size: 11px;
+        color: rgba(232,232,232,0.65);
+    }
+
+    #loading {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        color: #e8e8e8;
+        font-size: 15px;
+        z-index: 9999;
+        background: rgba(18, 10, 9, 0.92);
+        padding: 16px 24px;
+        border-radius: 8px;
+        border: 1px solid rgba(255,255,255,0.1);
+        text-align: center;
+    }
+
+    .project-logo {
+        position: fixed;
+        top: 12px;
+        right: 12px;
+        z-index: 1000;
+        max-width: 92px;
+        filter: drop-shadow(0 2px 8px rgba(0,0,0,0.6));
+        pointer-events: none;
+        user-select: none;
+    }
+    @media (min-width: 600px) {
+        .project-logo { max-width: 170px; }
+    }
+
+    .author-credit {
+        position: fixed;
+        bottom: 8px;
+        left: 12px;
+        z-index: 1000;
+        color: rgba(232, 232, 232, 0.85);
+        font-size: 16px;
+        background: rgba(18, 10, 9, 0.6);
+        padding: 6px 14px;
+        border-radius: 6px;
+        pointer-events: none;
+        user-select: none;
+    }
+
+    /* ---------- Кнопки про регион — верхний левый угол ---------- */
+    .info-buttons {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        z-index: 1000;
+        display: flex;
+        gap: 8px;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        /* Ширина ограничена так, чтобы ряд кнопок никогда не заезжал под логотип
+           в правом верхнем углу — на любых экранах, включая узкие. */
+        max-width: calc(100vw - 24px - 70px);
+    }
+    @media (min-width: 600px) {
+        .info-buttons { max-width: calc(100vw - 24px - 190px); }
+    }
+    .info-buttons::-webkit-scrollbar { display: none; }
+    .info-btn {
+        width: 42px;
+        height: 42px;
+        flex: 0 0 auto;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 77, 0, 0.4);
+        background: rgba(18, 10, 9, 0.92);
+        color: #ff8c3d;
+        font-size: 18px;
+        cursor: pointer;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+        transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .info-btn:hover { background: rgba(46, 22, 16, 0.95); transform: translateY(-1px); box-shadow: 0 0 10px rgba(255, 77, 0, 0.4); }
+    .info-btn.active { border-color: #ff4d00; color: #fff; background: rgba(60, 15, 5, 0.95); box-shadow: 0 0 12px rgba(255, 77, 0, 0.55); }
+
+    .info-panel {
+        position: fixed;
+        top: 62px;
+        left: 12px;
+        z-index: 1000;
+        width: 288px;
+        max-height: 72vh;
+        overflow-y: auto;
+        background: rgba(18, 10, 9, 0.98);
+        color: #e8e8e8;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 77, 0, 0.3);
+        box-shadow: 0 4px 16px rgba(0,0,0,0.55), 0 0 14px rgba(255, 77, 0, 0.14);
+        padding: 14px 16px;
+        font-size: 13px;
+        transform: translateY(-12px);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .info-panel.open {
+        opacity: 1;
+        transform: translateY(0);
+        pointer-events: auto;
+    }
+    .info-panel-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 8px;
+    }
+    .info-panel-header strong {
+        font-size: 15px;
+        color: #ff8c3d;
+    }
+    .info-close {
+        cursor: pointer;
+        color: #999;
+        font-size: 14px;
+        padding: 0 4px;
+    }
+    .info-close:hover { color: #fff; }
+    .info-panel p { margin: 0 0 8px 0; line-height: 1.5; }
+    .info-panel ul { margin: 0 0 6px 0; padding-left: 18px; }
+    .info-panel li { margin-bottom: 5px; line-height: 1.4; }
+    .info-facts div { margin-bottom: 4px; line-height: 1.5; }
+    .info-facts b { color: #fff; }
+    .info-panel canvas { margin-top: 10px; max-width: 100%; }
+    .info-caption {
+        margin-top: 6px;
+        font-size: 10px;
+        color: rgba(232,232,232,0.5);
+    }
+    .stat-chip {
+        display: inline-block;
+        background: rgba(255, 77, 0, 0.12);
+        border: 1px solid rgba(255, 77, 0, 0.35);
+        border-radius: 6px;
+        padding: 6px 9px;
+        margin: 3px 4px 3px 0;
+        font-size: 11.5px;
+    }
+    .stat-chip b { display: block; font-size: 14px; color: #ff8c3d; }
+    .rank-row {
+        display: flex;
+        justify-content: space-between;
+        padding: 4px 0;
+        border-bottom: 1px dashed rgba(255,255,255,0.08);
+    }
+    .rank-row:last-child { border-bottom: none; }
+    .rank-val { color: #ff8c3d; font-weight: 600; }
+    .rank-val.neg { color: #4dd0e1; }
+    .badge-growth { color: #4dd0e1; }
+    .badge-zero { color: #ffd166; }
+    .badge-decline { color: #ff4d4d; }
+
+    /* ---------- Кнопка 3D-режима ---------- */
+    .tilt-toggle {
+        position: fixed;
+        bottom: 92px;
+        left: 12px;
+        z-index: 1000;
+        padding: 8px 14px;
+        border-radius: 20px;
+        border: 1px solid rgba(255, 77, 0, 0.4);
+        background: rgba(18, 10, 9, 0.92);
+        color: #ff8c3d;
+        font-size: 13px;
+        cursor: pointer;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+    }
+    .tilt-toggle:hover { background: rgba(46, 22, 16, 0.95); }
+    .tilt-toggle.active { border-color: #ff4d00; color: #fff; background: rgba(60, 15, 5, 0.95); box-shadow: 0 0 12px rgba(255, 77, 0, 0.5); }
+
+    /* ---------- Переключатель подложки ---------- */
+    .basemap-toggle {
+        position: fixed;
+        bottom: 52px;
+        left: 12px;
+        z-index: 1000;
+        padding: 8px 14px;
+        border-radius: 20px;
+        border: 1px solid rgba(255, 77, 0, 0.4);
+        background: rgba(18, 10, 9, 0.92);
+        color: #ff8c3d;
+        font-size: 13px;
+        cursor: pointer;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+    }
+    .basemap-toggle:hover { background: rgba(46, 22, 16, 0.95); }
+    .basemap-toggle.active { border-color: #ff4d00; color: #fff; background: rgba(60, 15, 5, 0.95); box-shadow: 0 0 12px rgba(255, 77, 0, 0.5); }
+
+    .basemap-panel {
+        position: fixed;
+        bottom: 92px;
+        left: 12px;
+        z-index: 1000;
+        width: 190px;
+        background: rgba(18, 10, 9, 0.98);
+        color: #e8e8e8;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 77, 0, 0.3);
+        box-shadow: 0 4px 16px rgba(0,0,0,0.55), 0 0 14px rgba(255, 77, 0, 0.14);
+        padding: 8px;
+        font-size: 13px;
+        transform: translateY(8px);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .basemap-panel.open { opacity: 1; transform: translateY(0); pointer-events: auto; }
+    .basemap-option {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+        color: #e8e8e8;
+    }
+    .basemap-option:hover { background: rgba(255, 77, 0, 0.12); }
+    .basemap-option.selected { background: rgba(255, 77, 0, 0.2); color: #fff; }
+    .basemap-option .swatch {
+        width: 20px; height: 20px; border-radius: 4px; flex-shrink: 0;
+        border: 1px solid rgba(255,255,255,0.2);
+    }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+<div class="map-vignette"></div>
+<img src="logo.png" alt="Карты Южного Урала" class="project-logo">
+<div class="author-credit">Автор: Лихалетов Артём Расулович</div>
+<div id="loading">Загрузка демографических данных…</div>
+
+<div class="info-buttons">
+    <button class="info-btn" id="btnHistory" title="История области">📜</button>
+    <button class="info-btn" id="btnDemography" title="Демография сегодня">📈</button>
+    <button class="info-btn" id="btnClasses" title="Классы районов">🥧</button>
+    <button class="info-btn" id="btnRanks" title="Рейтинги районов">🏆</button>
+</div>
+
+<div class="info-panel" id="panelHistory">
+    <div class="info-panel-header"><strong>История и география</strong><span class="info-close" data-close="panelHistory">✕</span></div>
+    <p>Челябинская область образована 17 января 1934 года, выделившись из Уральской области. Регион лежит на стыке Европы и Азии, вдоль восточного склона Южного Урала, и делится на 43 муниципальных района и городских округа — именно они показаны на карте.</p>
+    <p>Индустриализация 1930-х и эвакуация заводов в годы Великой Отечественной войны превратили область в один из крупнейших промышленных центров СССР — металлургию, машиностроение и «Танкоград» (Челябинск). Это определило и демографию региона: быстрый рост населения индустриальных городов в XX веке сменился спадом после распада СССР.</p>
+    <p>Максимум численности область показала в 1991 году — 3,70 млн человек. С тех пор население, за редкими исключениями, сокращается уже более 30 лет.</p>
+</div>
+
+<div class="info-panel" id="panelDemography">
+    <div class="info-panel-header"><strong>Демография сегодня</strong><span class="info-close" data-close="panelDemography">✕</span></div>
+    <div class="info-facts">
+        <div>Население (2024, среднегодовое): <b>≈3 390 461 чел.</b></div>
+        <div>Изменение к 2023 году: <b>−0,32%</b> (8-й год подряд убыли)</div>
+        <div>Пик численности: <b>3 704 941 чел. (1991)</b></div>
+    </div>
+    <div style="margin-top:8px;">
+        <span class="stat-chip">Рождаемость 2024<br><b>8,7‰</b></span>
+        <span class="stat-chip">Смертность 2024<br><b>13,8‰</b></span>
+        <span class="stat-chip">Естеств. убыль<br><b>5,1‰</b></span>
+        <span class="stat-chip">Ожид. продолж. жизни<br><b>72,4 года</b></span>
+    </div>
+    <p style="margin-top:10px;">За январь–октябрь 2024 г. в области родилось около 25 тыс. детей (−3,5% к 2023 г.), умерло 38,6 тыс. человек (+7%). Естественная убыль ускорилась на 27,5% год к году. При этом миграционный приток впервые за долгое время оказался положительным — регион принял на ≈3 тыс. человек больше, чем потерял.</p>
+    <canvas id="populationChart" width="248" height="140"></canvas>
+    <div class="info-caption">Численность населения Челябинской области, 1991–2024, млн чел. (Росстат/Челябинскстат)</div>
+</div>
+
+<div class="info-panel" id="panelClasses">
+    <div class="info-panel-header"><strong>Классы районов</strong><span class="info-close" data-close="panelClasses">✕</span></div>
+    <p>Распределение 43 районов и округов области по итогам последнего доступного года — считается прямо по загруженным данным карты.</p>
+    <canvas id="classesChart" width="248" height="200"></canvas>
+    <div id="classesLegend" style="margin-top:8px;"></div>
+    <div class="info-caption">Естественный прирост / нулевой прирост / естественная убыль — по знаку коэффициента естественного прироста за последний год с данными.</div>
+</div>
+
+<div class="info-panel" id="panelRanks">
+    <div class="info-panel-header"><strong>Рейтинги районов</strong><span class="info-close" data-close="panelRanks">✕</span></div>
+    <p style="margin-bottom:4px;"><b>🏆 Топ-5 по рождаемости</b></p>
+    <div id="topBirth"></div>
+    <p style="margin-top:12px; margin-bottom:4px;"><b>⚠️ Наибольшая естественная убыль</b></p>
+    <div id="topDecline"></div>
+    <div class="info-caption">Рассчитано по полям birth_rate_latest и nat_growth_rate_latest из загруженного geojson.</div>
+</div>
+
+<button id="tiltToggle" class="tilt-toggle" title="Переключить объёмный вид">🧊 3D-вид</button>
+<button id="basemapToggle" class="basemap-toggle" title="Сменить подложку">🗺️ Подложка</button>
+<div class="basemap-panel" id="basemapPanel">
+    <div class="basemap-option selected" data-style="dark">
+        <span class="swatch" style="background:#0a0d14;"></span> Тёмная
+    </div>
+    <div class="basemap-option" data-style="light">
+        <span class="swatch" style="background:#e8e6e1;"></span> Светлая
+    </div>
+    <div class="basemap-option" data-style="voyager">
+        <span class="swatch" style="background:#cfd9e6;"></span> Схема
+    </div>
+    <div class="basemap-option" data-style="satellite">
+        <span class="swatch" style="background:#3a4a2f;"></span> Спутник
+    </div>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+<script>
+    // ---------- НАСТРОЙКИ ----------
+    const DATA_URL = "https://raw.githubusercontent.com/XWind18-Artyom/Demography_South-Ural/main/chelyabinsk_demografia.geojson";
+
+    // Огненная красная градиентная палитра — от тёмного бордо к раскалённому золоту
+    const RED_COLORS = ["#2b0000", "#6a0000", "#9e0000", "#c81d25", "#ff4d00", "#ff9e00", "#ffd166"];
+    const NO_DATA_COLOR = "#4a4a5a";
+    const HOVER_COLOR = "#ffffff";
+    const YEARS = [];
+    for (let y = 2010; y <= 2023; y++) YEARS.push(y);
+
+    // ---------- ПОДЛОЖКИ ----------
+    function rasterStyle(tiles, attribution) {
+        return {
+            version: 8,
+            sources: {
+                'base-tiles': { type: 'raster', tiles: tiles, tileSize: 256, attribution: attribution || '' }
+            },
+            layers: [ { id: 'base-tiles-layer', type: 'raster', source: 'base-tiles' } ]
+        };
+    }
+    const BASEMAPS = {
+        dark: rasterStyle([
+            'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+            'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+            'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+            'https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+        ], '© CARTO © OpenStreetMap'),
+        light: rasterStyle([
+            'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+            'https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+            'https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+            'https://d.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png'
+        ], '© CARTO © OpenStreetMap'),
+        voyager: rasterStyle([
+            'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+            'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+            'https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+            'https://d.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
+        ], '© CARTO © OpenStreetMap'),
+        satellite: rasterStyle([
+            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+        ], '© Esri')
+    };
+
+    let currentBasemap = 'dark';
+    let geojsonData = null;
+    let populationBreaks = null; // квантили population, вычисляются из реальных данных после загрузки
+
+    // Реальное распределение population в 43 районах почти всегда очень скошено
+    // (один Челябинск на порядки крупнее остальных) — фиксированные пороги в таком
+    // случае загоняют почти все районы в один цветовой/высотный бакет и карта
+    // выглядит однотонной. Поэтому пороги считаются по квантилям фактических данных.
+    function computePopulationBreaks(districts) {
+        const vals = districts
+            .map(p => parseFloat(p.population))
+            .filter(v => !isNaN(v) && v > 0)
+            .sort((a, b) => a - b);
+        if (!vals.length) return null;
+        const fracs = [0, 0.15, 0.32, 0.5, 0.68, 0.85, 1];
+        const breaks = fracs.map(f => {
+            const idx = Math.min(vals.length - 1, Math.round(f * (vals.length - 1)));
+            return vals[idx];
+        });
+        // interpolate требует строго возрастающие стопы — раздвигаем дубликаты
+        for (let i = 1; i < breaks.length; i++) {
+            if (breaks[i] <= breaks[i - 1]) breaks[i] = breaks[i - 1] + 1;
+        }
+        return breaks;
+    }
+
+    const map = new maplibregl.Map({
+        container: 'map',
+        style: BASEMAPS.dark,
+        center: [61.4, 55.1],
+        zoom: 6,
+        pitch: 55,
+        bearing: -12,
+        antialias: true,
+        attributionControl: false
+    });
+
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+
+    function applyLight() {
+        if (map.setLight) {
+            // Тёплый, более интенсивный и приподнятый источник — меньше глубоких
+            // чёрных теней на боковых гранях экструзий, богаче объём.
+            map.setLight({ anchor: 'viewport', color: '#fff2e0', intensity: 0.75, position: [1.2, 110, 55] });
+        }
+    }
+    map.on('style.load', applyLight);
+
+    let tilted = true;
+    document.getElementById('tiltToggle').classList.add('active');
+    document.getElementById('tiltToggle').addEventListener('click', function () {
+        tilted = !tilted;
+        this.classList.toggle('active', tilted);
+        map.easeTo({ pitch: tilted ? 55 : 0, bearing: tilted ? -12 : 0, duration: 700 });
+    });
+
+    // ---------- ПЕРЕКЛЮЧАТЕЛЬ ПОДЛОЖКИ ----------
+    const basemapToggle = document.getElementById('basemapToggle');
+    const basemapPanel = document.getElementById('basemapPanel');
+    basemapToggle.addEventListener('click', () => {
+        basemapPanel.classList.toggle('open');
+        basemapToggle.classList.toggle('active', basemapPanel.classList.contains('open'));
+    });
+    document.querySelectorAll('.basemap-option').forEach(opt => {
+        opt.addEventListener('click', () => {
+            const styleKey = opt.getAttribute('data-style');
+            if (styleKey === currentBasemap) return;
+            currentBasemap = styleKey;
+            document.querySelectorAll('.basemap-option').forEach(o => o.classList.remove('selected'));
+            opt.classList.add('selected');
+            map.setStyle(BASEMAPS[styleKey]);
+            // Слои переустанавливаются автоматически персистентным
+            // 'styledata'-слушателем ниже — он реагирует, как только видит,
+            // что источник данных пропал из нового стиля.
+        });
+    });
+    // 'styledata' стреляет много раз за время загрузки нового стиля — как
+    // только источник 'demography' исчезает из активного стиля (после
+    // setStyle), сразу переустанавливаем слои. Это надёжнее, чем гадать по
+    // isStyleLoaded()/rAF-опросу, когда именно стиль «готов».
+    map.on('styledata', () => {
+        if (geojsonData && !map.getSource('demography')) {
+            applyLight();
+            addDataLayers(geojsonData);
+        }
+    });
+
+    // ---------- ФОРМАТИРОВАНИЕ ----------
+    function fmtInt(n) {
+        if (n === null || n === undefined || isNaN(n)) return null;
+        return Math.round(n).toLocaleString('ru-RU');
+    }
+    function fmtRate(n) {
+        if (n === null || n === undefined || isNaN(n)) return null;
+        return (Math.round(n * 10) / 10).toLocaleString('ru-RU');
+    }
+    function num(v) {
+        if (v === null || v === undefined || v === '') return null;
+        const n = parseFloat(v);
+        return isNaN(n) ? null : n;
+    }
+
+    // ---------- ПОПАП ----------
+    let sparkCounter = 0;
+    function buildPopupHTML(feature) {
+        const p = feature.properties || {};
+        const name = p.NAME || 'Без названия';
+        const population = num(p.population);
+        const admLvl = p.ADMIN_LVL;
+
+        const birthLatest = num(p.birth_rate_latest);
+        const deathLatest = num(p.death_rate_latest);
+        const natLatest = num(p.nat_growth_rate_latest);
+        const latestYear = p.birth_rate_latest_year || p.nat_growth_rate_latest_year || '';
+        const dynClass = p.demographic_dynamics_class;
+
+        const birthTrend = num(p.birth_rate_trend_per_year);
+        const deathTrend = num(p.death_rate_trend_per_year);
+        const natTrend = num(p.nat_growth_rate_trend_per_year);
+
+        const bRank = p.birth_rate_latest_rank;
+        const dRank = p.death_rate_latest_rank;
+        const nRank = p.nat_growth_rate_latest_rank;
+
+        const cumNat = num(p.nat_growth_cumulative_2010_2023);
+        const birthsTotal = num(p.births_total_2010_2023);
+        const deathsTotal = num(p.deaths_total_2010_2023);
+        const yearsAvail = p.data_years_available;
+
+        let badgeClass = 'badge-zero', badgeText = dynClass || 'нет данных';
+        if (dynClass && dynClass.indexOf('прирост') === 0) badgeClass = 'badge-growth';
+        else if (dynClass && dynClass.indexOf('убыль') !== -1) badgeClass = 'badge-decline';
+
+        let html = `<strong style="font-size:14px;">${name}</strong>`;
+        html += `<div style="color:rgba(255,255,255,0.55); font-size:10.5px; margin-bottom:6px;">ADMIN_LVL ${admLvl || '—'}</div>`;
+
+        if (population !== null) {
+            html += `<div style="margin-bottom:6px;">👥 Население: <b>${fmtInt(population)} чел.</b></div>`;
+        } else {
+            html += `<div style="margin-bottom:6px; color:rgba(255,255,255,0.5);">Население: нет данных</div>`;
+        }
+
+        html += `<div style="margin-bottom:6px;">Класс: <b class="${badgeClass}">${badgeText}</b></div>`;
+
+        if (birthLatest !== null || deathLatest !== null || natLatest !== null) {
+            html += `<div style="border-top:1px solid rgba(255,255,255,0.12); padding-top:6px; margin-top:2px;">
+                <div style="font-size:10.5px; color:rgba(255,255,255,0.5); margin-bottom:3px;">Коэффициенты, ‰ (${latestYear || 'посл. год'})</div>`;
+            if (birthLatest !== null) html += `<div>Рождаемость: <b>${fmtRate(birthLatest)}</b></div>`;
+            if (deathLatest !== null) html += `<div>Смертность: <b>${fmtRate(deathLatest)}</b></div>`;
+            if (natLatest !== null) html += `<div>Ест. прирост: <b class="${natLatest >= 0 ? 'badge-growth' : 'badge-decline'}">${natLatest >= 0 ? '+' : ''}${fmtRate(natLatest)}</b></div>`;
+            html += `</div>`;
+        }
+
+        if (birthTrend !== null || deathTrend !== null || natTrend !== null) {
+            html += `<div style="border-top:1px solid rgba(255,255,255,0.12); padding-top:6px; margin-top:6px;">
+                <div style="font-size:10.5px; color:rgba(255,255,255,0.5); margin-bottom:3px;">Тренд 2010–2023, ‰/год</div>`;
+            if (birthTrend !== null) html += `<div>Рождаемость: <b>${birthTrend >= 0 ? '▲' : '▼'} ${fmtRate(Math.abs(birthTrend))}</b></div>`;
+            if (deathTrend !== null) html += `<div>Смертность: <b>${deathTrend >= 0 ? '▲' : '▼'} ${fmtRate(Math.abs(deathTrend))}</b></div>`;
+            if (natTrend !== null) html += `<div>Ест. прирост: <b>${natTrend >= 0 ? '▲' : '▼'} ${fmtRate(Math.abs(natTrend))}</b></div>`;
+            html += `</div>`;
+        }
+
+        if (bRank || dRank || nRank) {
+            html += `<div style="border-top:1px solid rgba(255,255,255,0.12); padding-top:6px; margin-top:6px; font-size:10.5px;">
+                <div style="color:rgba(255,255,255,0.5); margin-bottom:3px;">Место среди районов (из 43)</div>`;
+            if (bRank) html += `<div>По рождаемости: <b>№${bRank}</b></div>`;
+            if (dRank) html += `<div>По смертности (лучшая=1): <b>№${dRank}</b></div>`;
+            if (nRank) html += `<div>По ест. приросту: <b>№${nRank}</b></div>`;
+            html += `</div>`;
+        }
+
+        if (cumNat !== null || birthsTotal !== null || deathsTotal !== null) {
+            html += `<div style="border-top:1px solid rgba(255,255,255,0.12); padding-top:6px; margin-top:6px; font-size:10.5px;">
+                <div style="color:rgba(255,255,255,0.5); margin-bottom:3px;">Накоплено за 2010–2023</div>`;
+            if (birthsTotal !== null) html += `<div>Родилось: <b>${fmtInt(birthsTotal)}</b></div>`;
+            if (deathsTotal !== null) html += `<div>Умерло: <b>${fmtInt(deathsTotal)}</b></div>`;
+            if (cumNat !== null) html += `<div>Ест. прирост: <b class="${cumNat >= 0 ? 'badge-growth' : 'badge-decline'}">${cumNat >= 0 ? '+' : ''}${fmtInt(cumNat)}</b></div>`;
+            html += `</div>`;
+        }
+
+        // Спарклайн естественного прироста по годам
+        const natSeries = YEARS.map(y => num(p['nat_growth_rate_' + y]));
+        const hasSeries = natSeries.some(v => v !== null);
+        let canvasId = null;
+        if (hasSeries) {
+            sparkCounter++;
+            canvasId = 'spark_' + sparkCounter;
+            html += `<div style="border-top:1px solid rgba(255,255,255,0.12); padding-top:6px; margin-top:6px;">
+                <div style="font-size:10.5px; color:rgba(255,255,255,0.5); margin-bottom:3px;">Ест. прирост по годам, ‰</div>
+                <canvas id="${canvasId}" width="230" height="54"></canvas>
+            </div>`;
+        }
+
+        if (yearsAvail) {
+            html += `<div style="margin-top:6px; font-size:10px; color:rgba(255,255,255,0.4);">Данных за ${yearsAvail} из 14 лет</div>`;
+        }
+
+        return { html: html, canvasId: canvasId, natSeries: natSeries };
+    }
+
+    function drawSparkline(canvasId, series) {
+        const canvas = document.getElementById(canvasId);
+        if (!canvas || typeof Chart === 'undefined') return;
+        const labels = YEARS.map(y => (series[YEARS.indexOf(y)] === null) ? null : y);
+        new Chart(canvas.getContext('2d'), {
+            type: 'line',
+            data: {
+                labels: YEARS,
+                datasets: [{
+                    data: series,
+                    borderColor: '#ff8c3d',
+                    backgroundColor: 'rgba(255, 140, 0, 0.18)',
+                    spanGaps: true,
+                    pointRadius: 0,
+                    borderWidth: 1.5,
+                    fill: true,
+                    tension: 0.3
+                }]
+            },
+            options: {
+                responsive: false,
+                animation: false,
+                plugins: { legend: { display: false }, tooltip: { enabled: false } },
+                scales: {
+                    x: { display: false },
+                    y: { display: false }
+                },
+                elements: { point: { radius: 0 } }
+            }
+        });
+    }
+
+    // Цвет тонкой неоновой обводки района — по знаку демографической динамики.
+    // Красно-оранжевая заливка остаётся главной (по населению), а цвет контура
+    // добавляет второе смысловое измерение поверх высоты/цвета заливки.
+    const OUTLINE_COLOR_EXPR = [
+        'match', ['get', 'demographic_dynamics_class'],
+        'естественный прирост', '#4dd0e1',
+        'нулевой естественный прирост', '#ffd166',
+        'естественная убыль', '#ff5a3d',
+        '#8a8a94'
+    ];
+
+    // ---------- КАРТА: СЛОИ ----------
+    function addDataLayers(geojson) {
+        if (map.getLayer('districts-outline')) map.removeLayer('districts-outline');
+        if (map.getLayer('districts-3d')) map.removeLayer('districts-3d');
+        if (map.getLayer('context-areas')) map.removeLayer('context-areas');
+        if (map.getSource('demography')) map.removeSource('demography');
+
+        map.addSource('demography', { type: 'geojson', data: geojson, generateId: true });
+
+        // Контекстные полигоны (не 43 района: страна/округ/область/поселения).
+        // ВАЖНО: раньше это тоже был fill-extrusion с высотой 0 — он лежал
+        // ровно в той же плоскости (z=0), что и основание районных экструзий,
+        // и давало классический z-fighting (конфликт глубины буфера): мерцающие
+        // чёрные пятна на стыках полигонов. Обычный плоский fill-слой полностью
+        // убирает эту причину.
+        try {
+            map.addLayer({
+                id: 'context-areas',
+                type: 'fill',
+                source: 'demography',
+                filter: ['!=', ['to-string', ['get', 'ADMIN_LVL']], '6'],
+                paint: {
+                    'fill-color': '#2a1210',
+                    'fill-opacity': 0.1
+                }
+            });
+        } catch (err) {
+            console.error('Не удалось добавить context-areas:', err);
+        }
+
+        // Реальное распределение population по 43 районам почти всегда сильно
+        // скошено (один Челябинск на порядки крупнее остальных) — фиксированные
+        // пороги в таком случае загоняют почти все районы в один цветовой и
+        // высотный бакет, и карта выглядит однотонной и плоской. Поэтому пороги
+        // считаем один раз по квантилям фактических загруженных данных.
+        if (!populationBreaks) {
+            const districts = (geojson.features || [])
+                .map(f => f.properties || {})
+                .filter(p => String(p.ADMIN_LVL) === '6');
+            populationBreaks = computePopulationBreaks(districts);
+        }
+
+        // Высоты подобраны так, чтобы разница была отлично видна, но при этом
+        // не создавала аномально высоких «игл» — именно они на таком масштабе
+        // полигонов дают артефакты глубины (чёрные мерцающие пятна/блики,
+        // похожие на «грязные тени») из-за нехватки точности z-buffer.
+        const HEIGHT_STOPS = [250, 2400, 5200, 8200, 11200, 14200, 17000];
+
+        let colorExpr, heightExpr;
+        if (populationBreaks) {
+            colorExpr = ['interpolate', ['linear'], ['coalesce', ['to-number', ['get', 'population']], -1], -1, NO_DATA_COLOR];
+            heightExpr = ['interpolate', ['exponential', 1.35], ['coalesce', ['to-number', ['get', 'population']], -1], -1, 150];
+            populationBreaks.forEach((b, i) => {
+                colorExpr.push(b, RED_COLORS[i]);
+                heightExpr.push(b, HEIGHT_STOPS[i]);
+            });
+        } else {
+            // запасной вариант, если во всех объектах вдруг пусто поле population
+            colorExpr = RED_COLORS[3];
+            heightExpr = 4000;
+        }
+
+        // Основной слой: 43 района/округа — высота и заливка по population
+        // (квантили). fill-extrusion-vertical-gradient даёт естественный объём
+        // (грани темнее у земли, светлее к вершине — как в реальном освещении),
+        // без экспериментальных свойств вроде ambient-occlusion/flood-light,
+        // которые появились только в MapLibre GL JS 5.x — в подключённой здесь
+        // версии 4.7.1 их не существует, и addLayer с ними падает целиком,
+        // из-за чего пропадали и высота, и hover. Теперь только надёжные,
+        // проверенные свойства.
+        const districtsPaint = {
+            'fill-extrusion-color': [
+                'case',
+                ['boolean', ['feature-state', 'hover'], false], HOVER_COLOR,
+                colorExpr
+            ],
+            // При наведении район слегка «приподнимается» — живой, премиальный
+            // интерактивный отклик, собранный только на давно стабильных
+            // выражениях (никаких экспериментальных свойств).
+            'fill-extrusion-height': [
+                '+', heightExpr,
+                ['case', ['boolean', ['feature-state', 'hover'], false], 2500, 0]
+            ],
+            'fill-extrusion-base': 0,
+            'fill-extrusion-opacity': 0.92,
+            'fill-extrusion-vertical-gradient': true
+        };
+        try {
+            map.addLayer({
+                id: 'districts-3d',
+                type: 'fill-extrusion',
+                source: 'demography',
+                filter: ['==', ['to-string', ['get', 'ADMIN_LVL']], '6'],
+                paint: districtsPaint
+            });
+        } catch (err) {
+            console.error('Не удалось добавить districts-3d, пробую упрощённый вариант:', err);
+            if (map.getLayer('districts-3d')) map.removeLayer('districts-3d');
+            map.addLayer({
+                id: 'districts-3d',
+                type: 'fill-extrusion',
+                source: 'demography',
+                filter: ['==', ['to-string', ['get', 'ADMIN_LVL']], '6'],
+                paint: {
+                    'fill-extrusion-color': ['case', ['boolean', ['feature-state', 'hover'], false], HOVER_COLOR, colorExpr],
+                    'fill-extrusion-height': heightExpr,
+                    'fill-extrusion-base': 0,
+                    'fill-extrusion-opacity': 0.92
+                }
+            });
+        }
+
+        // Яркая тонкая обводка сверху по цвету демографического класса — даёт
+        // «неоновый край» без свойств, которых нет в этой версии MapLibre
+        map.addLayer({
+            id: 'districts-outline',
+            type: 'line',
+            source: 'demography',
+            filter: ['==', ['to-string', ['get', 'ADMIN_LVL']], '6'],
+            paint: {
+                'line-color': OUTLINE_COLOR_EXPR,
+                'line-width': 1.6,
+                'line-opacity': 0.85
+            }
+        });
+
+        let hoveredId = null;
+        map.on('mousemove', 'districts-3d', (e) => {
+            map.getCanvas().style.cursor = 'pointer';
+            if (!e.features.length) return;
+            if (hoveredId !== null) map.setFeatureState({ source: 'demography', id: hoveredId }, { hover: false });
+            hoveredId = e.features[0].id;
+            map.setFeatureState({ source: 'demography', id: hoveredId }, { hover: true });
+
+            const result = buildPopupHTML(e.features[0]);
+            popup.setLngLat(e.lngLat).setHTML(result.html).addTo(map);
+            if (result.canvasId) {
+                requestAnimationFrame(() => drawSparkline(result.canvasId, result.natSeries));
+            }
+        });
+        map.on('mouseleave', 'districts-3d', () => {
+            map.getCanvas().style.cursor = '';
+            if (hoveredId !== null) map.setFeatureState({ source: 'demography', id: hoveredId }, { hover: false });
+            hoveredId = null;
+            popup.remove();
+        });
+    }
+
+    const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
+
+    // ---------- ЗАГРУЗКА ----------
+    map.on('load', () => {
+        fetch(DATA_URL)
+            .then(res => {
+                if (!res.ok) throw new Error("Не удалось загрузить данные: " + res.status);
+                return res.json();
+            })
+            .then(geojson => {
+                geojsonData = geojson;
+                addDataLayers(geojson);
+
+                const bounds = new maplibregl.LngLatBounds();
+                (geojson.features || []).forEach(f => {
+                    const p = f.properties || {};
+                    if (String(p.ADMIN_LVL) !== '6') return;
+                    const g = f.geometry;
+                    const coords = g && g.type === 'Polygon' ? g.coordinates.flat(1)
+                        : g && g.type === 'MultiPolygon' ? g.coordinates.flat(2)
+                        : [];
+                    coords.forEach(c => bounds.extend(c));
+                });
+                if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 30, duration: 0 });
+
+                document.getElementById('loading').style.display = 'none';
+                computeAnalytics(geojson);
+            })
+            .catch(err => {
+                document.getElementById('loading').textContent = "Ошибка загрузки данных: " + err.message;
+            });
+    });
+
+    // ---------- АНАЛИТИКА ИЗ ЗАГРУЖЕННЫХ ДАННЫХ ----------
+    function computeAnalytics(geojson) {
+        const districts = (geojson.features || [])
+            .map(f => f.properties || {})
+            .filter(p => String(p.ADMIN_LVL) === '6');
+
+        // Круговая диаграмма классов
+        const counts = { 'естественный прирост': 0, 'нулевой естественный прирост': 0, 'естественная убыль': 0, 'нет данных': 0 };
+        districts.forEach(p => {
+            const c = p.demographic_dynamics_class;
+            if (c && counts.hasOwnProperty(c)) counts[c]++;
+            else counts['нет данных']++;
+        });
+        const classColors = { 'естественный прирост': '#4dd0e1', 'нулевой естественный прирост': '#ffd166', 'естественная убыль': '#ff4d4d', 'нет данных': '#4a4a5a' };
+        const classCanvas = document.getElementById('classesChart');
+        if (classCanvas && typeof Chart !== 'undefined') {
+            new Chart(classCanvas.getContext('2d'), {
+                type: 'doughnut',
+                data: {
+                    labels: Object.keys(counts),
+                    datasets: [{
+                        data: Object.values(counts),
+                        backgroundColor: Object.keys(counts).map(k => classColors[k]),
+                        borderColor: 'rgba(18,10,9,0.98)',
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    cutout: '58%'
+                }
+            });
+        }
+        const legendDiv = document.getElementById('classesLegend');
+        if (legendDiv) {
+            legendDiv.innerHTML = Object.keys(counts).map(k =>
+                `<div style="display:flex; align-items:center; gap:6px; margin-bottom:3px; font-size:11.5px;">
+                    <span style="width:10px;height:10px;border-radius:2px;background:${classColors[k]};display:inline-block;"></span>
+                    ${k}: <b>${counts[k]}</b>
+                </div>`
+            ).join('');
+        }
+
+        // Рейтинги
+        function num2(v) { const n = parseFloat(v); return isNaN(n) ? null : n; }
+        const byBirth = districts
+            .filter(p => p.NAME && num2(p.birth_rate_latest) !== null)
+            .sort((a, b) => num2(b.birth_rate_latest) - num2(a.birth_rate_latest))
+            .slice(0, 5);
+        const byDecline = districts
+            .filter(p => p.NAME && num2(p.nat_growth_rate_latest) !== null)
+            .sort((a, b) => num2(a.nat_growth_rate_latest) - num2(b.nat_growth_rate_latest))
+            .slice(0, 5);
+
+        const topBirthDiv = document.getElementById('topBirth');
+        if (topBirthDiv) {
+            topBirthDiv.innerHTML = byBirth.map(p =>
+                `<div class="rank-row"><span>${p.NAME}</span><span class="rank-val">${fmtRate(num2(p.birth_rate_latest))}‰</span></div>`
+            ).join('') || '<div style="color:rgba(255,255,255,0.5);">Нет данных</div>';
+        }
+        const topDeclineDiv = document.getElementById('topDecline');
+        if (topDeclineDiv) {
+            topDeclineDiv.innerHTML = byDecline.map(p =>
+                `<div class="rank-row"><span>${p.NAME}</span><span class="rank-val neg">${fmtRate(num2(p.nat_growth_rate_latest))}‰</span></div>`
+            ).join('') || '<div style="color:rgba(255,255,255,0.5);">Нет данных</div>';
+        }
+    }
+
+    // ---------- ЛЕГЕНДА (население) ----------
+    const legendDiv = document.createElement('div');
+    legendDiv.className = 'legend';
+    legendDiv.innerHTML = "<strong>Население района</strong>";
+    [
+        ["до 5 тыс.", RED_COLORS[0]],
+        ["5–20 тыс.", RED_COLORS[1]],
+        ["20–50 тыс.", RED_COLORS[2]],
+        ["50–120 тыс.", RED_COLORS[3]],
+        ["120–350 тыс.", RED_COLORS[4]],
+        ["350 тыс.–1,2 млн", RED_COLORS[5]],
+        ["Челябинск (1,2 млн+)", RED_COLORS[6]],
+        ["Нет данных", NO_DATA_COLOR]
+    ].forEach(([label, color]) => {
+        legendDiv.innerHTML += `<div style="color:${color}"><i style="background:${color}"></i><span style="color:#e8e8e8">${label}</span></div>`;
+    });
+    legendDiv.innerHTML += `<div class="legend-sub">Высота — тоже население (нелинейно). Наведите на район для полной статистики.</div>`;
+    document.body.appendChild(legendDiv);
+
+    // ---------- ИНФО-ПАНЕЛИ ----------
+    const panels = {
+        btnHistory: document.getElementById('panelHistory'),
+        btnDemography: document.getElementById('panelDemography'),
+        btnClasses: document.getElementById('panelClasses'),
+        btnRanks: document.getElementById('panelRanks')
+    };
+    function closeAllPanels() {
+        Object.values(panels).forEach(p => p.classList.remove('open'));
+        document.querySelectorAll('.info-btn').forEach(b => b.classList.remove('active'));
+        basemapPanel.classList.remove('open');
+        basemapToggle.classList.remove('active');
+    }
+    Object.keys(panels).forEach(btnId => {
+        document.getElementById(btnId).addEventListener('click', function () {
+            const panel = panels[btnId];
+            const wasOpen = panel.classList.contains('open');
+            closeAllPanels();
+            if (!wasOpen) {
+                panel.classList.add('open');
+                this.classList.add('active');
+            }
+        });
+    });
+    document.querySelectorAll('.info-close').forEach(el => {
+        el.addEventListener('click', closeAllPanels);
+    });
+
+    // Численность населения Челябинской области по годам (Росстат/Челябинскстат), млн чел.
+    window.addEventListener('load', () => {
+        const popCanvas = document.getElementById('populationChart');
+        if (popCanvas && typeof Chart !== 'undefined') {
+            new Chart(popCanvas.getContext('2d'), {
+                type: 'line',
+                data: {
+                    labels: ['1991', '2002', '2010', '2015', '2020', '2021', '2023', '2024'],
+                    datasets: [{
+                        label: 'Население, млн чел.',
+                        data: [3.705, 3.603, 3.476, 3.500, 3.466, 3.431, 3.401, 3.390],
+                        borderColor: '#ff8c3d',
+                        backgroundColor: 'rgba(255, 140, 0, 0.18)',
+                        pointBackgroundColor: '#ff4d4d',
+                        pointRadius: 3,
+                        tension: 0.25,
+                        fill: true
+                    }]
+                },
+                options: {
+                    responsive: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { ticks: { color: '#ccc', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                        y: { ticks: { color: '#ccc', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } }
+                    }
+                }
+            });
+        }
+    });
+</script>
+
+</body>
+</html>
